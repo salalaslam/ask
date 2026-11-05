@@ -213,16 +213,42 @@ print(json.dumps(tomllib.load(open(sys.argv[1], 'rb')).get('threads', {})))`,
   return threads[key];
 }
 
+// The org a link belongs to, from its draft's project:, its Toucan thread's project,
+// or its brief items' project, looked up in projects.toml.
+function linkOrg(doc, thread) {
+  let project = doc.project ?? (thread != null ? toucanThread(thread).project : undefined);
+  const briefIds = doc.questions.flatMap((q) => (q.brief != null ? [Number(q.brief)] : []));
+  if (project == null && briefIds.length) {
+    project = python(
+      `import json, sqlite3, sys
+c = sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True)
+print(json.dumps(c.execute('SELECT project FROM items WHERE id = ?', (int(sys.argv[2]),)).fetchone()[0]))`,
+      BRIEF_DB,
+      String(briefIds[0]),
+    );
+  }
+  if (project == null) return null;
+  return python(
+    `import json, sys, tomllib
+print(json.dumps(tomllib.load(open(sys.argv[1], 'rb')).get('projects', {}).get(sys.argv[2], {}).get('org')))`,
+    PROJECTS,
+    project,
+  );
+}
+
 function push(file, threadFlag) {
   const doc = readYaml(file);
   const thread = threadFlag ?? doc.thread;
   if (thread != null) toucanThread(thread);
+  // "Needs lawyer" is for Byome only; lawyer: true or false in the draft overrides it
+  const lawyer = typeof doc.lawyer === "boolean" ? doc.lawyer : linkOrg(doc, thread) === "byome";
   const token = randomToken();
   convex("admin:create", {
     token,
     title: doc.title,
     ttlDays: doc.days ?? DEFAULT_DAYS,
     ...(thread != null && { thread }),
+    ...(lawyer && { lawyer }),
     questions: doc.questions.map(toQuestion),
   });
   const url = `${SITE}/${token}`;

@@ -23,6 +23,7 @@ export const create = internalMutation({
     title: v.string(),
     ttlDays: v.number(),
     thread: v.optional(v.string()),
+    lawyer: v.optional(v.boolean()),
     questions: v.array(
       v.object({
         briefId: v.optional(v.number()),
@@ -32,7 +33,7 @@ export const create = internalMutation({
       }),
     ),
   },
-  handler: async (ctx, { token, title, ttlDays, thread, questions }) => {
+  handler: async (ctx, { token, title, ttlDays, thread, lawyer, questions }) => {
     if (token.length < 20) throw new ConvexError("Token too short.");
     if (questions.length === 0) throw new ConvexError("No questions.");
     questions.forEach(checkOptions);
@@ -42,6 +43,7 @@ export const create = internalMutation({
       expiresAt: Date.now() + ttlDays * DAY,
       status: "open",
       ...(thread && { thread }),
+      ...(lawyer && { lawyer }),
     });
     for (const [order, q] of questions.entries()) {
       await ctx.db.insert("questions", { setId, order, ...q });
@@ -83,6 +85,15 @@ export const retitle = internalMutation({
   handler: async (ctx, { token, title }) => {
     const { set } = await openSetQuestions(ctx, token);
     await ctx.db.patch(set._id, { title });
+  },
+});
+
+// Turns "Needs lawyer" on or off for an open link.
+export const setLawyer = internalMutation({
+  args: { token: v.string(), lawyer: v.boolean() },
+  handler: async (ctx, { token, lawyer }) => {
+    const { set } = await openSetQuestions(ctx, token);
+    await ctx.db.patch(set._id, { lawyer: lawyer || undefined });
   },
 });
 

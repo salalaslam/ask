@@ -52,7 +52,7 @@ export function Answers({ params }: { params: Promise<{ token: string }> }) {
   const here = set.questions.filter((q) => q.movedTo === null);
   const total = here.length;
   const answered = here.filter((q) => q.answer !== null).length;
-  const canMark = open && !set.lawyerLink;
+  const canMark = open && set.lawyer;
   const marked = here.filter((q) => q.legal && q.answer === null).length;
 
   async function choose(questionId: Id<"questions">, optionId: string, text?: string) {
