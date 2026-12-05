@@ -584,3 +584,18 @@ main.has-bar {
     border: 2px solid #000;
   }
 }
+
+/* pictures from `ask upload`, shown inside a question or option */
+.pic {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.context a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}

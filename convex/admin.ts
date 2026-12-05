@@ -108,6 +108,36 @@ export const retitleQuestion = internalMutation({
   },
 });
 
+// Replaces an unanswered question's title, context and options, e.g. to add picture links.
+export const editQuestion = internalMutation({
+  args: {
+    token: v.string(),
+    question: v.number(),
+    title: v.string(),
+    context: v.string(),
+    options: v.array(option),
+  },
+  handler: async (ctx, { token, question, title, context, options }) => {
+    const { questions } = await openSetQuestions(ctx, token);
+    const target = questions[question - 1];
+    if (!target) throw new ConvexError(`No question ${question}.`);
+    if (target.answer !== undefined) throw new ConvexError(`Question ${question} is already answered.`);
+    checkOptions({ title, options });
+    await ctx.db.patch(target._id, { title, context, options });
+  },
+});
+
+// Pictures for questions: `ask upload FILE` stores a file and prints its public URL.
+export const uploadUrl = internalMutation({
+  args: {},
+  handler: async (ctx) => ctx.storage.generateUploadUrl(),
+});
+
+export const fileUrl = internalQuery({
+  args: { storageId: v.id("_storage") },
+  handler: async (ctx, { storageId }) => ctx.storage.getUrl(storageId),
+});
+
 export const addOption = internalMutation({
   args: { token: v.string(), question: v.number(), option },
   handler: async (ctx, { token, question, option }) => {
