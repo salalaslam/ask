@@ -65,6 +65,8 @@ export const get = query({
       status,
       // a lawyer link can't send its questions on again
       lawyerLink: set.parent !== undefined,
+      // whether "Needs lawyer" is offered on this link
+      lawyer: set.lawyer === true && set.parent === undefined,
       questions: questions.map((q) => ({
         id: q._id,
         title: q.title,
@@ -72,7 +74,7 @@ export const get = query({
         options: q.options,
         answer: q.answer ?? null,
         answerText: q.answerText ?? null,
-        legal: q.legal ?? false,
+        legal: set.lawyer === true && (q.legal ?? false),
         movedTo: (q.movedTo && moved.get(q.movedTo)) ?? null,
       })),
     };
@@ -121,6 +123,7 @@ export const markLegal = mutation({
   handler: async (ctx, { token, questionId, legal }) => {
     const set = await openSet(ctx, token);
     if (set.parent !== undefined) throw new ConvexError("This is already the lawyer link.");
+    if (!set.lawyer) throw new ConvexError("This link has no lawyer option.");
     const question = await ctx.db.get(questionId);
     if (!question || question.setId !== set._id) throw new ConvexError("Unknown question.");
     if (question.movedTo) throw new ConvexError("This question moved to the lawyer link.");
@@ -136,6 +139,7 @@ export const makeLawyerLink = mutation({
   handler: async (ctx, { token }) => {
     const set = await openSet(ctx, token);
     if (set.parent !== undefined) throw new ConvexError("This is already the lawyer link.");
+    if (!set.lawyer) throw new ConvexError("This link has no lawyer option.");
     const questions = await questionsOf(ctx, set);
     const marked = questions.filter((q) => q.legal && q.answer === undefined && !q.movedTo);
     if (marked.length === 0) throw new ConvexError("Mark the questions that need the lawyer first.");

@@ -8,6 +8,38 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { MAX_TEXT, OTHER, OTHER_LABEL } from "@/convex/answers";
 import { confetti } from "./confetti";
 
+// Pictures: a stored file (`ask upload`) or a URL ending in an image extension.
+const URL_RE = /(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)'])/g;
+const isImage = (url: string) => /\/api\/storage\/[0-9a-f-]+$/i.test(url) || /\.(png|jpe?g|gif|webp)(\?.*)?$/i.test(url);
+
+// Text with URLs: pictures show inline; other URLs become links where `links` is set.
+// Option details sit inside a button, which can't hold links, so there they stay text.
+function RichText({ text, links = false }: { text: string; links?: boolean }) {
+  return text.split(URL_RE).map((part, i) => {
+    if (i % 2 === 0) return part;
+    if (isImage(part)) {
+      // eslint-disable-next-line @next/next/no-img-element -- pictures are on Convex storage, not next/image
+      const img = <img className="pic" src={part} alt="" loading="lazy" />;
+      return links ? (
+        <a key={i} href={part} target="_blank" rel="noreferrer">
+          {img}
+        </a>
+      ) : (
+        <span key={i} className="pic-wrap">
+          {img}
+        </span>
+      );
+    }
+    return links ? (
+      <a key={i} href={part} target="_blank" rel="noreferrer">
+        {part}
+      </a>
+    ) : (
+      part
+    );
+  });
+}
+
 export function Answers({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
   const set = useQuery(api.sets.get, { token });
@@ -52,7 +84,7 @@ export function Answers({ params }: { params: Promise<{ token: string }> }) {
   const here = set.questions.filter((q) => q.movedTo === null);
   const total = here.length;
   const answered = here.filter((q) => q.answer !== null).length;
-  const canMark = open && !set.lawyerLink;
+  const canMark = open && set.lawyer;
   const marked = here.filter((q) => q.legal && q.answer === null).length;
 
   async function choose(questionId: Id<"questions">, optionId: string, text?: string) {
@@ -222,7 +254,9 @@ export function Answers({ params }: { params: Promise<{ token: string }> }) {
                 <h2 id={`q${i + 1}-title`}>{q.title}</h2>
               </div>
             </header>
-            <p className="context">{q.context}</p>
+            <p className="context">
+              <RichText text={q.context} links />
+            </p>
             {q.options.map((o) => (
               <button
                 key={o.id}
@@ -232,7 +266,11 @@ export function Answers({ params }: { params: Promise<{ token: string }> }) {
                 onClick={() => choose(q.id, o.id)}
               >
                 <strong>{o.label}</strong>
-                {o.detail && <span>{o.detail}</span>}
+                {o.detail && (
+                  <span>
+                    <RichText text={o.detail} />
+                  </span>
+                )}
                 {o.chooseIf && (
                   <span className="if">
                     <b>Choose this if</b> {o.chooseIf}

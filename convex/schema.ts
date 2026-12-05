@@ -33,6 +33,8 @@ export default defineSchema({
     thread: v.optional(v.string()),
     // the link this one was made from with "Make lawyer link"
     parent: v.optional(v.id("sets")),
+    // shows "Needs lawyer" on the page; `ask push` sets it for Byome projects only
+    lawyer: v.optional(v.boolean()),
   })
     .index("by_token", ["token"])
     .index("by_status", ["status"]),

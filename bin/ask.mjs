@@ -21,6 +21,9 @@ const USAGE = `usage:
   ask retitle TOKEN TEXT              change the title of an open link
   ask retitle-question TOKEN N TEXT   change the title of question N of an open link
   ask add-option TOKEN N FILE         add an option (YAML) to question N of an open link
+  ask edit-question TOKEN N FILE      replace unanswered question N of an open link (YAML)
+  ask upload FILE                     store a picture and print its URL; put it in a context
+                                      or detail and the page shows the picture
   ask remove-question TOKEN N         remove question N from an open link
   ask add-question TOKEN FILE [--after N]
                                       add a question (YAML, may have brief:) to an open link
@@ -213,16 +216,42 @@ print(json.dumps(tomllib.load(open(sys.argv[1], 'rb')).get('threads', {})))`,
   return threads[key];
 }
 
+// The org a link belongs to, from its draft's project:, its Toucan thread's project,
+// or its brief items' project, looked up in projects.toml.
+function linkOrg(doc, thread) {
+  let project = doc.project ?? (thread != null ? toucanThread(thread).project : undefined);
+  const briefIds = doc.questions.flatMap((q) => (q.brief != null ? [Number(q.brief)] : []));
+  if (project == null && briefIds.length) {
+    project = python(
+      `import json, sqlite3, sys
+c = sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True)
+print(json.dumps(c.execute('SELECT project FROM items WHERE id = ?', (int(sys.argv[2]),)).fetchone()[0]))`,
+      BRIEF_DB,
+      String(briefIds[0]),
+    );
+  }
+  if (project == null) return null;
+  return python(
+    `import json, sys, tomllib
+print(json.dumps(tomllib.load(open(sys.argv[1], 'rb')).get('projects', {}).get(sys.argv[2], {}).get('org')))`,
+    PROJECTS,
+    project,
+  );
+}
+
 function push(file, threadFlag) {
   const doc = readYaml(file);
   const thread = threadFlag ?? doc.thread;
   if (thread != null) toucanThread(thread);
+  // "Needs lawyer" is for Byome only; lawyer: true or false in the draft overrides it
+  const lawyer = typeof doc.lawyer === "boolean" ? doc.lawyer : linkOrg(doc, thread) === "byome";
   const token = randomToken();
   convex("admin:create", {
     token,
     title: doc.title,
     ttlDays: doc.days ?? DEFAULT_DAYS,
     ...(thread != null && { thread }),
+    ...(lawyer && { lawyer }),
     questions: doc.questions.map(toQuestion),
   });
   const url = `${SITE}/${token}`;
@@ -495,6 +524,17 @@ async function cmdPoll() {
   if (failed) process.exitCode = 1;
 }
 
+// Convex file storage: the returned URL is public but unguessable, like a link token.
+async function upload(file) {
+  const types = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+  const type = types[file.split(".").pop().toLowerCase()];
+  if (!type) die("Upload a .png, .jpg, .gif or .webp picture.");
+  const res = await post(convex("admin:uploadUrl"), { method: "POST", headers: { "Content-Type": type }, body: readFileSync(file) });
+  if (!res.ok) die(`Upload failed: ${res.status} ${await res.text()}`);
+  const { storageId } = await res.json();
+  return convex("admin:fileUrl", { storageId });
+}
+
 function die(message) {
   console.error(message);
   process.exit(1);
@@ -523,6 +563,11 @@ try {
     convex("admin:retitleQuestion", { token: tokenOf(argv[0]), question: Number(argv[1]), title: argv[2] });
   } else if (cmd === "remove-question" && argv.length === 2) {
     convex("admin:removeQuestion", { token: tokenOf(argv[0]), question: Number(argv[1]) });
+  } else if (cmd === "edit-question" && argv.length === 3) {
+    const q = toQuestion(readYaml(argv[2]));
+    convex("admin:editQuestion", { token: tokenOf(argv[0]), question: Number(argv[1]), title: q.title, context: q.context, options: q.options });
+  } else if (cmd === "upload" && argv.length === 1) {
+    console.log(await upload(argv[0]));
   } else if (cmd === "add-option" && argv.length === 3) {
     convex("admin:addOption", { token: tokenOf(argv[0]), question: Number(argv[1]), option: toOption(readYaml(argv[2])) });
   } else if (cmd === "add-question" && argv.length >= 2) {
